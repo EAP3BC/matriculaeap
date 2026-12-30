@@ -1220,7 +1220,7 @@ async function cancelarSolicitacao(id){
   const tipoTxt = s.tipo === 'transferencia' ? 'transferência' : 'exclusão';
   if (!confirm(`Cancelar esta solicitação de ${tipoTxt}? Esta ação não pode ser desfeita.`)) return false;
 
-  /* 1) Marca a solicitação como cancelada ----------------------------- */
+  // 1) Marca a solicitação como cancelada
   try {
     const { error: updErr } = await sb.from('eap_solicitacoes')
       .update({ status: 'cancelada' })
@@ -1233,11 +1233,7 @@ async function cancelarSolicitacao(id){
     return false;
   }
 
-  /* 2) Registra no log de auditoria — OBRIGATÓRIO ---------------------
-     NÃO silenciamos mais erros. Se o RPC falhar, o erro completo vai
-     para o console e o usuário é avisado no toast. Isso serve como
-     diagnóstico caso o RPC não aceite a ação "solicitacao_cancelada".
-  -------------------------------------------------------------------- */
+  // 2) Registra no log de auditoria — DIAGNÓSTICO DETALHADO
   const detalhes = {
     solicitacao_id: s.id,
     tipo: s.tipo,
@@ -1246,63 +1242,37 @@ async function cancelarSolicitacao(id){
     motivo: s.motivo
   };
 
-  let logOk = false;
-  let logErrMsg = '';
+  const payload = {
+    p_re: String(s.re),
+    p_ano: currentYear,
+    p_acao: 'solicitacao_cancelada',
+    p_detalhes: detalhes
+  };
+
+  console.log('[cancelar] ENVIANDO PARA RPC:', payload);
+
   try {
-    const { data: rpcData, error: rpcErr } = await sb.rpc('eap_registrar_tentativa', {
-      p_re: String(s.re),
-      p_ano: currentYear,
-      p_acao: 'solicitacao_cancelada',
-      p_detalhes: detalhes
-    });
-    if (rpcErr){
-      logErrMsg = rpcErr.message || JSON.stringify(rpcErr);
-      console.error('[cancelar] RPC eap_registrar_tentativa FALHOU:', rpcErr);
-      console.error('[cancelar] payload enviado:', {
-        p_re: String(s.re),
-        p_ano: currentYear,
-        p_acao: 'solicitacao_cancelada',
-        p_detalhes: detalhes
-      });
+    const { data, error } = await sb.rpc('eap_registrar_tentativa', payload);
+
+    if (error) {
+      // 🔍 AQUI ESTÁ O OURO: loga o objeto de erro COMPLETO do Supabase
+      console.error('[cancelar] RPC FALHOU. Objeto de erro completo:', error);
+      console.error('[cancelar] code:', error.code);
+      console.error('[cancelar] message:', error.message);
+      console.error('[cancelar] details:', error.details);
+      console.error('[cancelar] hint:', error.hint);
+      toast('Falha no log: ' + error.message, 'error');
     } else {
-      logOk = true;
-      console.log('[cancelar] log registrado com sucesso. Retorno do RPC:', rpcData);
+      console.log('[cancelar] log registrado com sucesso. Retorno:', data);
+      toast('Solicitação cancelada e registrada no log.', 'success');
     }
-  } catch (logEx){
-    logErrMsg = logEx?.message || String(logEx);
-    console.error('[cancelar] exceção ao chamar RPC do log:', logEx);
+  } catch (ex) {
+    console.error('[cancelar] EXCEÇÃO ao chamar RPC:', ex);
+    toast('Falha inesperada no log: ' + (ex?.message || 'erro desconhecido'), 'error');
   }
 
-  /* 3) Recarrega lista e log ----------------------------------------- */
   await loadMinhasSolicitacoes();
   await loadLog();
-
-  /* 4) Verifica se o log entrou de fato (para diagnóstico) ----------- */
-  // Procura no dbLog (bruto, sem filtro de Cia) o registro que acabamos de criar
-  const logNoBanco = dbLog.some(l =>
-    l.acao === 'solicitacao_cancelada' &&
-    l.detalhes &&
-    String(l.detalhes.solicitacao_id) === String(s.id)
-  );
-
-  console.log('[cancelar] diagnóstico → RPC ok?', logOk, '| log visível no dbLog?', logNoBanco);
-
-  /* 5) Feedback claro ao usuário ------------------------------------- */
-  if (logOk && logNoBanco){
-    toast('Solicitação cancelada e registrada no log.', 'success');
-  } else if (logOk && !logNoBanco){
-    toast(
-      'Solicitação cancelada. O log foi criado no banco, mas não aparece na sua visão. ' +
-      'Provavelmente filtro de Cia/Seção. Contate o admin se precisar.',
-      'info'
-    );
-  } else {
-    toast(
-      'Solicitação cancelada, MAS falha ao registrar no log. Erro: ' + (logErrMsg || 'desconhecido') +
-      '. Verifique o console (F12).',
-      'error'
-    );
-  }
   return true;
 }
 
