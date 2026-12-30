@@ -1,9 +1,11 @@
 /* ============================================================
-   MATRICULA.JS — App de Matrícula Completo e Corrigido
+   MATRICULA.JS — App de Matrícula (revisado)
    - Autenticação e Sessão (Login/Logout)
    - Sistema de Abas (Navegação)
    - Lógica de Matrícula, Turmas, Solicitações e Logs
-   - Tratamento de erros visível no console e na interface
+   - Exportação Excel com mesclagem e bordas (ExcelJS)
+   - Coluna "Tipo de EAP" visível na listagem
+   - Cancelamento de solicitações pelo próprio usuário
    ============================================================ */
 
 /* -------- Estado global -------- */
@@ -37,7 +39,6 @@ const CAT_LABELS = {
 /* ============================================================
    RÓTULOS
    ============================================================ */
-const PROVA_FULL_LABEL = { TAT: 'TAT', III: 'TAF III', IV: 'TAF IV' };
 const PROVA_LABEL = { TAT: 'TAT', III: 'TAF III', IV: 'TAF IV' };
 const PROVA_ORDER = ['TAT', 'III', 'IV'];
 
@@ -49,29 +50,29 @@ const RESTRICAO_LABELS = {
 };
 
 const CIA_USERS = {
-  '3bpmi1cia@policiamilitar.sp.gov.br':     { num: '1',  label: '1ª CIA PM',     match: 'cia_num' },
-  '3bpmi2cia@policiamilitar.sp.gov.br':     { num: '2',  label: '2ª CIA PM',     match: 'cia_num' },
-  '3bpmi3cia@policiamilitar.sp.gov.br':     { num: '3',  label: '3ª CIA PM',     match: 'cia_num' },
-  '3bpmiciaftat@policiamilitar.sp.gov.br':  { num: 'ft', label: 'CIA FT',        match: 'cia_ft'  },
-  'dfukuda@policiamilitar.sp.gov.br':       { num: null, label: 'Admin (todos)', match: 'all'     }
+  '3bpmi1cia@policiamilitar.sp.gov.br':    { num: '1',  label: '1ª CIA PM',     match: 'cia_num' },
+  '3bpmi2cia@policiamilitar.sp.gov.br':    { num: '2',  label: '2ª CIA PM',     match: 'cia_num' },
+  '3bpmi3cia@policiamilitar.sp.gov.br':    { num: '3',  label: '3ª CIA PM',     match: 'cia_num' },
+  '3bpmiciaftat@policiamilitar.sp.gov.br': { num: 'ft', label: 'CIA FT',        match: 'cia_ft'  },
+  'dfukuda@policiamilitar.sp.gov.br':      { num: null, label: 'Admin (todos)', match: 'all'     }
 };
 
 const ACAO_LABEL = {
-  criada:                    { txt: 'Matrícula criada',      cls: 'pill-green' },
-  cancelada:                 { txt: 'Excluída',              cls: 'pill-red'   },
-  reativada:                 { txt: 'Reativada',             cls: 'pill-green' },
-  atualizada:                { txt: 'Transferida',           cls: 'pill-blue'  },
-  excluida:                  { txt: 'Excluída',              cls: 'pill-red'   },
-  tentativa_duplicada:       { txt: 'Tentativa duplicada',   cls: 'pill-red'   },
-  tentativa_re_inexistente:  { txt: 'RE não encontrado',     cls: 'pill-amber' },
-  aprovada:                  { txt: 'Aprovada',              cls: 'pill-green' },
-  reprovada:                 { txt: 'Devolvida',             cls: 'pill-red'   },
-  reenviada:                 { txt: 'Reenviada',             cls: 'pill-blue'  },
+  criada:                    { txt: 'Matrícula criada',       cls: 'pill-green' },
+  cancelada:                 { txt: 'Excluída',               cls: 'pill-red'   },
+  reativada:                 { txt: 'Reativada',              cls: 'pill-green' },
+  atualizada:                { txt: 'Transferida',            cls: 'pill-blue'  },
+  excluida:                  { txt: 'Excluída',               cls: 'pill-red'   },
+  tentativa_duplicada:       { txt: 'Tentativa duplicada',    cls: 'pill-red'   },
+  tentativa_re_inexistente:  { txt: 'RE não encontrado',      cls: 'pill-amber' },
+  aprovada:                  { txt: 'Aprovada',               cls: 'pill-green' },
+  reprovada:                 { txt: 'Devolvida',              cls: 'pill-red'   },
+  reenviada:                 { txt: 'Reenviada',              cls: 'pill-blue'  },
   solicitacao_transferencia: { txt: 'Solicitou transferência', cls: 'pill-amber' },
-  solicitacao_exclusao:      { txt: 'Solicitou exclusão',    cls: 'pill-amber' },
-  solicitacao_aprovada:      { txt: 'Solicitação aprovada',  cls: 'pill-green' },
-  solicitacao_reprovada:     { txt: 'Solicitação reprovada', cls: 'pill-red'   },
-  solicitacao_cancelada:     { txt: 'Solicitação cancelada', cls: 'pill-gray'  }
+  solicitacao_exclusao:      { txt: 'Solicitou exclusão',     cls: 'pill-amber' },
+  solicitacao_aprovada:      { txt: 'Solicitação aprovada',   cls: 'pill-green' },
+  solicitacao_reprovada:     { txt: 'Solicitação reprovada',  cls: 'pill-red'   },
+  solicitacao_cancelada:     { txt: 'Solicitação cancelada',  cls: 'pill-gray'  }
 };
 
 const SOLIC_LABEL = {
@@ -95,7 +96,6 @@ const DETALHE_LABEL = {
 };
 
 const DETALHE_OCULTAR = new Set(['turma_id', 'solicitacao_id', 'nome', 'turma_numero']);
-const DETALHE_LONGO   = new Set(['observacao', 'motivo']);
 
 /* ============================================================
    HELPERS GERAIS
@@ -263,16 +263,6 @@ function validadeDeExame(examDate){
 
 function dateBR(d){ return d ? d.toLocaleDateString('pt-BR') : '—'; }
 
-function iasVencida(dataExame, dataRefISO){
-  const exame = parseISODateFlex(dataExame);
-  if (!exame) return false;
-  const refBase = parseISODateFlex(dataRefISO) || new Date();
-  const ref = new Date(refBase.getFullYear(), refBase.getMonth(), refBase.getDate());
-  const validade = new Date(exame.getTime());
-  validade.setFullYear(validade.getFullYear() + 1);
-  return validade.getTime() < ref.getTime();
-}
-
 function isEADConcluido(aloc){
   return !!(aloc && aloc.nota_ead && aloc.data_conclusao_ead);
 }
@@ -290,21 +280,18 @@ function renderIASBadge(p, turma){
   const odontoVal = validadeDeExame(getCampoIAS(p, 'odonto'));
   const medicoVal = validadeDeExame(getCampoIAS(p, 'medico'));
   if (!odontoVal && !medicoVal) return `<span class="pill pill-amber" title="IAS não informada">—</span>`;
-  
+
   const dataFim = turma?.data_fim ? parseISODateFlex(turma.data_fim) : null;
   const refDate = dataFim || (() => { const h = new Date(); h.setHours(0,0,0,0); return h; })();
   const odontoOK = odontoVal ? odontoVal.getTime() >= refDate.getTime() : null;
   const medicoOK = medicoVal ? medicoVal.getTime() >= refDate.getTime() : null;
-  
+
   if (odontoOK === true && medicoOK === true){
     const earliest = odontoVal.getTime() <= medicoVal.getTime() ? odontoVal : medicoVal;
     const title = `IAS Odonto vence em ${dateBR(odontoVal)} • IAS Médica vence em ${dateBR(medicoVal)}`;
     return `<span class="pill pill-green" title="${escapeHTML(title)}">${dateBR(earliest)}</span>`;
   }
   if (odontoOK === false || medicoOK === false){
-    const detalhes = [];
-    if (odontoOK === false) detalhes.push(`Odonto venceu em ${dateBR(odontoVal)}`);
-    if (medicoOK === false) detalhes.push(`Médica venceu em ${dateBR(medicoVal)}`);
     return `<span class="pill pill-red" title="IAS vencida antes do término da turma">Vencida</span>`;
   }
   const faltando = [];
@@ -330,6 +317,17 @@ function renderStatusBadge(p, aloc, turma){
   if (pendencias.length === 0) return `<div class="status-badges"><span class="pill pill-green">Aprovada</span></div>`;
   const pills = pendencias.map(txt => `<span class="pill pill-red" title="${escapeHTML(txt)}">${escapeHTML(txt)}</span>`).join('');
   return `<div class="status-badges">${pills}</div>`;
+}
+
+/* Renderiza o "Tipo de EAP" (Normal vs Regularização) com base na observação da matrícula */
+function renderTipoEapCell(matricula){
+  const obs = (matricula && matricula.observacao) || '';
+  if (!obs) return `<span class="pill pill-green">EAP Normal</span>`;
+  const detail = obs.replace(/^Regulariza[çc][ãa]o\s*·?\s*/i, '').trim();
+  return `<div class="tipo-eap-cell">
+    <span class="pill pill-amber">Regularização</span>
+    ${detail ? `<div class="tipo-eap-detail" title="${escapeHTML(obs)}">${escapeHTML(detail)}</div>` : ''}
+  </div>`;
 }
 
 /* ============================================================
@@ -440,11 +438,41 @@ async function loadLog(){
 async function loadMinhasSolicitacoes(){
   if (!sb || !currentUser) { dbSolicitacoes = []; renderMinhasSolicitacoes(); return; }
   try {
-    const { data, error } = await sb.from('eap_solicitacoes').select('*').eq('ano', currentYear).eq('solicitado_por', currentUser.id).order('created_at', { ascending: false }).limit(50);
+    const { data, error } = await sb.from('eap_solicitacoes').select('*')
+      .eq('ano', currentYear)
+      .eq('solicitado_por', currentUser.id)
+      .order('created_at', { ascending: false })
+      .limit(50);
     if (error) throw error;
     dbSolicitacoes = data || [];
+
+    // NOVO: garante que todos os REs das solicitações tenham nome em dbPoliciais.
+    // Resolve tanto a race condition (dbPoliciais ainda vazio) quanto o caso
+    // de policiais já removidos da alocação/matrícula (histórico).
+    const reFaltantes = dbSolicitacoes
+      .map(s => String(s.re))
+      .filter(re => re && !dbPoliciais[re]);
+
+    if (reFaltantes.length){
+      try {
+        const { data: pols, error: errP } = await sb.from('policiais')
+          .select('re,dg,posto_grad,nome,cia_secao')
+          .in('re', Array.from(new Set(reFaltantes)));
+        if (!errP && pols){
+          pols.forEach(p => { dbPoliciais[String(p.re)] = p; });
+        }
+      } catch(e){
+        // Falha ao buscar nomes não deve travar a tela — apenas avisa no console
+        console.warn('[solicitacoes] falha ao buscar nomes dos policiais:', e);
+      }
+    }
+
     renderMinhasSolicitacoes();
-  } catch(e){ console.warn('[solicitacoes] falha:', e); dbSolicitacoes = []; renderMinhasSolicitacoes(); }
+  } catch(e){
+    console.warn('[solicitacoes] falha:', e);
+    dbSolicitacoes = [];
+    renderMinhasSolicitacoes();
+  }
 }
 
 async function atualizarTudo(){
@@ -550,10 +578,9 @@ function getSelecaoTipoMatricula(){
     isCardiaco = restricaoKeys.includes('cardiaco');
   }
 
-  const provasObs  = provas.map(p => PROVA_LABEL[p]).join(' + ');       
-  const provasFull = provas.map(p => PROVA_FULL_LABEL[p]).join(' + ');  
+  const provasTxt = provas.map(p => PROVA_LABEL[p]).join(' + ');
 
-  return { tipoMat, provas, provasObs, provasFull, restricaoKeys, restricaoLabels, isCardiaco };
+  return { tipoMat, provas, provasTxt, restricaoKeys, restricaoLabels, isCardiaco };
 }
 
 function renderPreview(){
@@ -724,7 +751,7 @@ async function matricular(){
 
   let obsFinal = '';
   if (sel.tipoMat === 'regularizacao'){
-    const parts = ['Regularização', sel.provasObs];
+    const parts = ['Regularização', sel.provasTxt];
     if (sel.restricaoLabels.length) parts.push(sel.restricaoLabels.join(', '));
     obsFinal = parts.join(' · ');
   }
@@ -776,9 +803,9 @@ async function matricular(){
     } catch(allocEx){ console.warn('[matricular] exceção alocação:', allocEx); }
 
     const tipoDesc = sel.tipoMat === 'regularizacao'
-      ? `Regularização · ${sel.provasFull}${sel.restricaoLabels.length ? ' · ' + sel.restricaoLabels.join(', ') : ''}`
+      ? `Regularização · ${sel.provasTxt}${sel.restricaoLabels.length ? ' · ' + sel.restricaoLabels.join(', ') : ''}`
       : 'EAP Normal';
-    toast(`Matrícula de ${currentOfficer.nome} realizada com sucesso!`, 'success');
+    toast(`Matrícula de ${currentOfficer.nome} realizada (${tipoDesc})!`, 'success');
 
     document.getElementById('re-input').value = '';
     currentOfficer = null;
@@ -808,7 +835,9 @@ function renderTurmasForCategory(container, onlyConcluded){
   const q = (state.search || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
   const matchQ = (reVal, p, turmaNumero) => {
     if (!q) return true;
-    return [reVal, p?.nome, p?.cia_secao, p?.posto_grad, turmaNumero].map(v => String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()).join(' ').includes(q);
+    return [reVal, p?.nome, p?.cia_secao, p?.posto_grad, turmaNumero]
+      .map(v => String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase())
+      .join(' ').includes(q);
   };
 
   const porTurma = new Map();
@@ -818,7 +847,8 @@ function renderTurmasForCategory(container, onlyConcluded){
   };
 
   const matriculasPorRE = new Map();
-  dbMatriculas.filter(m => m.status === 'confirmada' && m.aprovacao !== 'reprovada').forEach(m => matriculasPorRE.set(String(m.re), m));
+  dbMatriculas.filter(m => m.status === 'confirmada' && m.aprovacao !== 'reprovada')
+    .forEach(m => matriculasPorRE.set(String(m.re), m));
 
   dbAlocacoes.forEach(a => {
     if (!a.turma_id) return;
@@ -849,7 +879,8 @@ function renderTurmasForCategory(container, onlyConcluded){
   const html = turmasFiltradas.map(t => {
     const mapAlunos = porTurma.get(String(t.id)) || new Map();
     const alunos = Array.from(mapAlunos.values()).sort((a,b) => {
-      const da = a.matricula?.created_at || a.alocacao?.updated_at || ''; const db_ = b.matricula?.created_at || b.alocacao?.updated_at || '';
+      const da = a.matricula?.created_at || a.alocacao?.updated_at || '';
+      const db_ = b.matricula?.created_at || b.alocacao?.updated_at || '';
       return da.localeCompare(db_);
     });
     totalAlunos += alunos.length;
@@ -858,9 +889,7 @@ function renderTurmasForCategory(container, onlyConcluded){
       ? `<tr><td colspan="9" class="empty-turma">Turma sem alunos.</td></tr>`
       : alunos.map(a => {
           const p = a.policial || {}; const aloc = a.alocacao || null;
-          const observacao = (a.matricula && a.matricula.observacao) || '';
-          const obsCell = observacao ? `<span class="obs-text" title="${escapeHTML(observacao)}">${escapeHTML(observacao)}</span>` : '<span class="cell-muted">—</span>';
-          
+
           const actionsCell = t.concluida ? `<span class="cell-muted">—</span>` : `
             <div class="actions-wrap">
               <button class="btn-action transf" data-transf-re="${escapeHTML(a.re)}" title="Solicitação Transferência"><span>Transferir</span></button>
@@ -876,7 +905,7 @@ function renderTurmasForCategory(container, onlyConcluded){
               <td class="cell-status">${renderStatusBadge(p, aloc, t)}</td>
               <td class="cell-ias">${renderIASBadge(p, t)}</td>
               <td class="cell-ead">${renderEADBadge(aloc)}</td>
-              <td class="cell-obs">${obsCell}</td>
+              <td class="cell-obs">${renderTipoEapCell(a.matricula)}</td>
               <td class="cell-actions">${actionsCell}</td>
             </tr>`;
         }).join('');
@@ -897,7 +926,7 @@ function renderTurmasForCategory(container, onlyConcluded){
         </div>
         <div class="turma-visual-body">
           <table class="turma-table">
-            <thead><tr><th>Posto/Grad</th><th>RE</th><th>Nome</th><th>Cia/Seção</th><th>Status</th><th>Validade IAS</th><th>EAD</th><th>Observações</th><th>Ações</th></tr></thead>
+            <thead><tr><th>Posto/Grad</th><th>RE</th><th>Nome</th><th>Cia/Seção</th><th>Status</th><th>Validade IAS</th><th>EAD</th><th>Tipo de EAP</th><th>Ações</th></tr></thead>
             <tbody>${rows}</tbody>
           </table>
         </div>
@@ -916,6 +945,108 @@ function renderTurmasComAlunos(){ renderTurmasForCategory(document.getElementByI
 function renderTurmasConcluidas(){ renderTurmasForCategory(document.getElementById('turmas-concluidas-list'), true); }
 
 /* ============================================================
+   EXPORTAÇÃO EXCEL — uma planilha por categoria selecionada,
+   com a coluna "Turma" mesclada verticalmente por turma.
+   Usa ExcelJS (ver helpers.js → downloadXLSX).
+   ============================================================ */
+async function exportarTurmasExcel(){
+  const catFiltro = state.catFiltro || 'cb_sd';
+  const catLabel = CAT_LABELS[catFiltro] || catFiltro;
+
+  const turmas = dbTurmas.filter(t => t.categoria === catFiltro && !t.concluida)
+    .sort((a, b) => romanToInt(a.numero) - romanToInt(b.numero));
+
+  if (!turmas.length){
+    toast(`Não há turmas de ${catLabel} em andamento para exportar.`, 'error');
+    return;
+  }
+
+  // Cabeçalho
+  const rows = [['Turma', 'Posto/Grad', 'RE', 'Nome', 'Cia/Seção', 'Tipo de EAP', 'Status', 'EAD', 'Detalhes']];
+
+  // Cada merge: { r1, c1, r2, c2 } — 0-indexed
+  const merges = [];
+  let totalAlunos = 0;
+
+  turmas.forEach(t => {
+    const seen = new Set();
+    const alunos = [];
+
+    // Coleta alunos via alocações
+    dbAlocacoes.forEach(a => {
+      if (String(a.turma_id) !== String(t.id)) return;
+      const re = String(a.re);
+      if (seen.has(re)) return;
+      const p = dbPoliciais[re] || {};
+      if (currentUserCia && !policialMatchesUserCia(p)) return;
+      seen.add(re);
+      alunos.push({ re, p, aloc: a, mat: null });
+    });
+
+    // Coleta alunos via matrículas (fallback)
+    dbMatriculas.filter(m => m.status === 'confirmada' && m.aprovacao !== 'reprovada' && String(m.turma_id) === String(t.id))
+      .forEach(m => {
+        const re = String(m.re);
+        if (seen.has(re)) return;
+        const p = dbPoliciais[re] || {};
+        if (currentUserCia && !policialMatchesUserCia(p)) return;
+        seen.add(re);
+        alunos.push({ re, p, aloc: null, mat: m });
+      });
+
+    // Turma vazia: linha única com o nome da turma (não mescla)
+    if (alunos.length === 0){
+      rows.push([`Turma ${t.numero}`, '', '', '', '', '', '', '', '']);
+      return;
+    }
+
+    // Marca a primeira linha de dados desta turma
+    const startRow = rows.length; // 0-indexed (0 é o cabeçalho)
+
+    alunos.forEach(({ re, p, aloc, mat }) => {
+      const obs = (mat && mat.observacao) || '';
+      const isReg = obs.toLowerCase().startsWith('regulariza');
+      const tipoEap = isReg ? 'Regularização' : 'EAP Normal';
+      const pendencias = getPendenciasBadge(p, aloc, t);
+      const statusTxt = pendencias.length === 0 ? 'Aprovada' : pendencias.join('; ');
+      const detalhes = isReg && obs ? obs.replace(/^Regulariza[çc][ãa]o\s*·?\s*/i, '').trim() : '';
+
+      rows.push([
+        `Turma ${t.numero}`,
+        p.posto_grad || '',
+        re,
+        p.nome || '',
+        p.cia_secao || '',
+        tipoEap,
+        statusTxt,
+        isEADConcluido(aloc) ? 'Concluído' : 'Pendente',
+        detalhes
+      ]);
+      totalAlunos++;
+    });
+
+    const endRow = rows.length - 1; // 0-indexed, inclusive
+
+    // Mescla a coluna "Turma" (col 0) só se houver mais de 1 linha
+    if (endRow > startRow){
+      merges.push({ r1: startRow, c1: 0, r2: endRow, c2: 0 });
+    }
+  });
+
+  // Nome da aba sanitizado
+  const sheetName = String(catLabel)
+    .replace(/[\\\/?*\[\]:]/g, '-')
+    .slice(0, 31);
+
+  const ok = await downloadXLSX(
+    [{ name: sheetName, rows, merges, headerRow: true }],
+    `turmas_${catFiltro}_${currentYear}.xlsx`
+  );
+
+  if (ok) toast(`Excel de ${catLabel} gerado (${totalAlunos} policial(is)).`, 'success');
+}
+
+/* ============================================================
    SOLICITAÇÕES (TRANSFERÊNCIA E EXCLUSÃO)
    ============================================================ */
 function abrirModalTransferir(reInput){
@@ -929,7 +1060,8 @@ function abrirModalTransferir(reInput){
   const turmaAtual = dbTurmas.find(t => String(t.id) === String(turmaAtualId));
   const categoria = turmaAtual?.categoria || inferirCategoria(p.posto_grad);
 
-  const turmasDisponiveis = dbTurmas.filter(t => t.categoria === categoria && !t.concluida && String(t.id) !== String(turmaAtualId)).sort((a,b) => romanToInt(a.numero) - romanToInt(b.numero));
+  const turmasDisponiveis = dbTurmas.filter(t => t.categoria === categoria && !t.concluida && String(t.id) !== String(turmaAtualId))
+    .sort((a,b) => romanToInt(a.numero) - romanToInt(b.numero));
   if (turmasDisponiveis.length === 0){ toast('Não há outras turmas disponíveis.', 'error'); return; }
 
   const turmaOpts = turmasDisponiveis.map(t => `<option value="${t.id}" data-numero="${escapeHTML(t.numero)}">${escapeHTML(formatarRotuloTurma(t))}</option>`).join('');
@@ -958,31 +1090,28 @@ function abrirModalTransferir(reInput){
   alvo.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', close));
 
   document.getElementById('btn-confirmar-solic-transf').addEventListener('click', async (e) => {
-    const btn = e.currentTarget; 
+    const btn = e.currentTarget;
     const sel = document.getElementById('transf-destino');
-    const novaTurmaId = sel.value; 
+    const novaTurmaId = sel.value;
     const novaTurmaNumero = sel.selectedOptions[0]?.dataset.numero || '';
     const motivo = document.getElementById('transf-motivo').value.trim();
-    
+
     if (!novaTurmaId) { toast('Selecione a turma.', 'error'); return; }
-    
+
     btn.disabled = true; btn.textContent = 'Enviando...';
     try {
-      // CORREÇÃO: Trocado o atalho 'turmaNovaNumero' por 'turmaNovaNumero: novaTurmaNumero'
-      await criarSolicitacao({ 
-        re, 
-        tipo: 'transferencia', 
-        turmaAtualId, 
-        turmaAtualNumero: turmaAtual?.numero, 
-        turmaNovaId: novaTurmaId, 
-        turmaNovaNumero: novaTurmaNumero, 
-        motivo 
+      await criarSolicitacao({
+        re, tipo: 'transferencia',
+        turmaAtualId, turmaAtualNumero: turmaAtual?.numero,
+        turmaNovaId: novaTurmaId, turmaNovaNumero: novaTurmaNumero,
+        motivo
       });
-      toast('Solicitação enviada.', 'success'); close(); await loadMinhasSolicitacoes(); await loadLog();
-    } catch (err) { 
-      console.error("Erro ao enviar transferência:", err); 
-      toast('Falha ao enviar: ' + (err.message || 'Erro desconhecido'), 'error'); 
-      btn.disabled = false; btn.textContent = 'Enviar'; 
+      toast('Solicitação enviada.', 'success'); close();
+      await loadMinhasSolicitacoes(); await loadLog();
+    } catch (err) {
+      console.error("Erro ao enviar transferência:", err);
+      toast('Falha ao enviar: ' + (err.message || 'Erro desconhecido'), 'error');
+      btn.disabled = false; btn.textContent = 'Enviar';
     }
   });
 }
@@ -1023,46 +1152,103 @@ async function solicitarExclusao(reInput){
   document.getElementById('btn-confirmar-solic-excl').addEventListener('click', async (e) => {
     const btn = e.currentTarget; const motivo = document.getElementById('excl-motivo').value.trim();
     if (!motivo){ toast('Informe o motivo.', 'error'); return; }
-    
+
     btn.disabled = true; btn.textContent = 'Enviando...';
     try {
       await criarSolicitacao({ re, tipo: 'exclusao', turmaAtualId: turmaId, turmaAtualNumero: turmaAtual?.numero, turmaNovaId: null, turmaNovaNumero: null, motivo });
-      toast('Solicitação enviada.', 'success'); close(); await loadMinhasSolicitacoes(); await loadLog();
-    } catch (err) { 
-      console.error("Erro ao enviar exclusão:", err); 
-      toast('Falha ao enviar: ' + (err.message || 'Erro desconhecido'), 'error'); 
-      btn.disabled = false; btn.textContent = 'Enviar'; 
+      toast('Solicitação enviada.', 'success'); close();
+      await loadMinhasSolicitacoes(); await loadLog();
+    } catch (err) {
+      console.error("Erro ao enviar exclusão:", err);
+      toast('Falha ao enviar: ' + (err.message || 'Erro desconhecido'), 'error');
+      btn.disabled = false; btn.textContent = 'Enviar';
     }
   });
 }
 
 async function criarSolicitacao({ re, tipo, turmaAtualId, turmaAtualNumero, turmaNovaId, turmaNovaNumero, motivo }){
   if (!currentUser) throw new Error('Faça login primeiro.');
-  
+
   const { data, error } = await sb.from('eap_solicitacoes').insert({
-    ano: currentYear, 
-    re: String(re), 
-    tipo, 
-    turma_atual_id: turmaAtualId || null, 
+    ano: currentYear,
+    re: String(re),
+    tipo,
+    turma_atual_id: turmaAtualId || null,
     turma_atual_numero: turmaAtualNumero || null,
-    turma_nova_id: turmaNovaId || null, 
-    turma_nova_numero: turmaNovaNumero || null, 
+    turma_nova_id: turmaNovaId || null,
+    turma_nova_numero: turmaNovaNumero || null,
     motivo: motivo || null,
-    status: 'pendente', 
-    solicitado_por: currentUser.id, 
-    solicitado_por_email: currentUser.email, 
+    status: 'pendente',
+    solicitado_por: currentUser.id,
+    solicitado_por_email: currentUser.email,
     solicitado_por_cia: currentUserCia?.label || null
   }).select().single();
-  
+
   if (error) throw error;
 
   try {
-    await sb.rpc('eap_registrar_tentativa', { p_re: String(re), p_ano: currentYear, p_acao: tipo === 'transferencia' ? 'solicitacao_transferencia' : 'solicitacao_exclusao', p_detalhes: { solicitacao_id: data.id, tipo, turma_atual: turmaAtualNumero, turma_nova: turmaNovaNumero, motivo } });
-  } catch(logErr){ 
-    console.warn("Aviso: falha ao registrar log de auditoria", logErr); 
+    await sb.rpc('eap_registrar_tentativa', {
+      p_re: String(re), p_ano: currentYear,
+      p_acao: tipo === 'transferencia' ? 'solicitacao_transferencia' : 'solicitacao_exclusao',
+      p_detalhes: { solicitacao_id: data.id, tipo, turma_atual: turmaAtualNumero, turma_nova: turmaNovaNumero, motivo }
+    });
+  } catch(logErr){
+    console.warn("Aviso: falha ao registrar log de auditoria", logErr);
   }
-  
+
   return data;
+}
+
+/* ============================================================
+   CANCELAMENTO DE SOLICITAÇÃO (pelo próprio usuário)
+   - Só permitido para solicitações PENDENTES
+   - Registra no log de auditoria (ação: solicitacao_cancelada)
+   ============================================================ */
+async function cancelarSolicitacao(id){
+  const s = dbSolicitacoes.find(x => String(x.id) === String(id));
+  if (!s){ toast('Solicitação não encontrada.', 'error'); return false; }
+  if (s.status !== 'pendente'){ toast('Apenas solicitações pendentes podem ser canceladas.', 'error'); return false; }
+  if (!sb){ toast('Supabase não configurado.', 'error'); return false; }
+  if (!currentUser){ toast('Faça login primeiro.', 'error'); return false; }
+
+  const tipoTxt = s.tipo === 'transferencia' ? 'transferência' : 'exclusão';
+  if (!confirm(`Cancelar esta solicitação de ${tipoTxt}? Esta ação não pode ser desfeita.`)) return false;
+
+  try {
+    // 1) Marca a solicitação como cancelada (só se ainda estiver pendente — evita corrida)
+    const { error } = await sb.from('eap_solicitacoes')
+      .update({ status: 'cancelada' })
+      .eq('id', s.id)
+      .eq('status', 'pendente');
+    if (error) throw error;
+
+    // 2) Registra no log de auditoria (obrigatório por requisito)
+    try {
+      await sb.rpc('eap_registrar_tentativa', {
+        p_re: String(s.re),
+        p_ano: currentYear,
+        p_acao: 'solicitacao_cancelada',
+        p_detalhes: {
+          solicitacao_id: s.id,
+          tipo: s.tipo,
+          turma_atual: s.turma_atual_numero,
+          turma_nova: s.turma_nova_numero,
+          motivo: s.motivo
+        }
+      });
+    } catch(logErr){
+      console.warn('Aviso: falha ao registrar log de auditoria do cancelamento', logErr);
+    }
+
+    toast('Solicitação cancelada.', 'success');
+    await loadMinhasSolicitacoes();
+    await loadLog();
+    return true;
+  } catch (err) {
+    console.error('Erro ao cancelar solicitação:', err);
+    toast('Falha ao cancelar: ' + (err.message || 'Erro desconhecido'), 'error');
+    return false;
+  }
 }
 
 function renderMinhasSolicitacoes(){
@@ -1071,7 +1257,7 @@ function renderMinhasSolicitacoes(){
   const pendentes = dbSolicitacoes.filter(s => s.status === 'pendente');
   const badge = document.getElementById('badge-solicitacoes');
   if (badge){ badge.style.display = pendentes.length > 0 ? 'inline-flex' : 'none'; badge.textContent = pendentes.length; }
-  
+
   const lista = state.mostrarHistoricoSolic ? dbSolicitacoes : pendentes;
   const btnHist = document.getElementById('btn-toggle-historico-solic');
   if (btnHist) btnHist.textContent = state.mostrarHistoricoSolic ? 'Ver só pendentes' : 'Ver histórico';
@@ -1081,8 +1267,11 @@ function renderMinhasSolicitacoes(){
   }
 
   tbody.innerHTML = lista.map(s => {
-    const p = dbPoliciais[String(s.re)] || {}; const st = SOLIC_LABEL[s.status] || SOLIC_LABEL.pendente;
+    const p = dbPoliciais[String(s.re)] || {};
+    const st = SOLIC_LABEL[s.status] || SOLIC_LABEL.pendente;
     const tipo = s.tipo === 'transferencia' ? '<span class="sol-tipo transf">Transf.</span>' : '<span class="sol-tipo excl">Excl.</span>';
+    const isPendente = s.status === 'pendente';
+
     return `
       <tr data-sol-id="${s.id}" style="cursor:pointer">
         <td>${tipo}</td><td>${escapeHTML(s.re)}</td><td>${escapeHTML(p.nome || '—')}</td>
@@ -1091,33 +1280,107 @@ function renderMinhasSolicitacoes(){
         <td>${escapeHTML(s.motivo || '—')}</td>
         <td><span class="pill ${st.cls}">${st.txt}</span></td>
         <td>${fmtDateTime(s.created_at)}</td>
-        <td><button class="btn btn-outline" style="padding:4px 8px;font-size:11px" data-sol-view="${s.id}">Detalhes</button></td>
+        <td style="white-space:nowrap">
+          <button class="btn btn-outline" style="padding:4px 8px;font-size:11px" data-sol-view="${s.id}">Detalhes</button>
+          ${isPendente ? `<button class="btn btn-outline" style="padding:4px 8px;font-size:11px;color:#b91c1c;border-color:#fca5a5;margin-left:4px" data-sol-cancel="${s.id}">Cancelar</button>` : ''}
+        </td>
       </tr>`;
   }).join('');
 
+  // Clique na linha abre os detalhes
   tbody.querySelectorAll('tr[data-sol-id]').forEach(tr => tr.addEventListener('click', () => mostrarDetalhesSolicitacao(tr.dataset.solId)));
+
+  // Botão "Cancelar" da linha: para propagação + chama o cancelamento
+  tbody.querySelectorAll('[data-sol-cancel]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      cancelarSolicitacao(btn.dataset.solCancel);
+    });
+  });
 }
 
 function mostrarDetalhesSolicitacao(id){
   const s = dbSolicitacoes.find(x => String(x.id) === String(id)); if (!s) return;
-  const p = dbPoliciais[String(s.re)] || {}; const st = SOLIC_LABEL[s.status] || SOLIC_LABEL.pendente;
+  const p = dbPoliciais[String(s.re)] || {};
+  const st = SOLIC_LABEL[s.status] || SOLIC_LABEL.pendente;
   const alvo = document.getElementById('modal-root') || document.body;
+  const tipoTxt = s.tipo === 'transferencia' ? 'Transferência' : 'Exclusão';
+  const isPendente = s.status === 'pendente';
+
+  const policialLinha = [
+    p.posto_grad ? escapeHTML(p.posto_grad) : '',
+    `RE ${escapeHTML(String(s.re))}`,
+    p.cia_secao ? escapeHTML(p.cia_secao) : ''
+  ].filter(Boolean).join(' · ');
+
+  const rodape = isPendente
+    ? `<button class="btn btn-outline" data-close>Fechar</button>
+       <button class="btn btn-gold" id="btn-cancelar-solic-modal" style="background:#b91c1c;border-color:#b91c1c">Cancelar solicitação</button>`
+    : `<button class="btn btn-primary" data-close>Fechar</button>`;
+
   alvo.innerHTML = `
     <div class="modal-overlay">
       <div class="modal sm sol-detail-modal">
         <div class="modal-head"><h2>Detalhes da Solicitação</h2><button class="modal-close" data-close>✕</button></div>
         <div class="modal-body">
           <div class="sol-detail-hero">
-             <div class="sol-detail-tags"><span class="sol-detail-tag ${s.tipo}">${s.tipo === 'transferencia' ? 'Transferência' : 'Exclusão'}</span><span class="sol-detail-tag status-${s.status}">${st.txt}</span></div>
-             <div class="sol-detail-police"><div class="sol-detail-police-info"><div class="sol-detail-police-name">${escapeHTML(p.nome || '—')}</div></div></div>
+            <div class="sol-detail-tags">
+              <span class="sol-detail-tag ${s.tipo}">${tipoTxt}</span>
+              <span class="sol-detail-tag status-${s.status}">${st.txt}</span>
+            </div>
+            <div class="sol-detail-police"><div class="sol-detail-police-info">
+              <div class="sol-detail-police-name">${escapeHTML(p.nome || '—')}</div>
+              <div style="font-size:12px;color:var(--g500)">${policialLinha}</div>
+            </div></div>
           </div>
-          <div class="sol-detail-section"><div class="sol-detail-label">Motivo</div><div class="sol-detail-text">${escapeHTML(s.motivo || 'Nenhum')}</div></div>
+
+          <div class="sol-detail-section">
+            <div class="sol-detail-label">Enviada em</div>
+            <div class="sol-detail-text">${fmtDateTime(s.created_at)}</div>
+          </div>
+
+          ${s.solicitado_por_email ? `<div class="sol-detail-section">
+            <div class="sol-detail-label">Solicitado por</div>
+            <div class="sol-detail-text">${escapeHTML(s.solicitado_por_email)}${s.solicitado_por_cia ? ' — ' + escapeHTML(s.solicitado_por_cia) : ''}</div>
+          </div>` : ''}
+
+          ${s.turma_atual_numero ? `<div class="sol-detail-section">
+            <div class="sol-detail-label">Turma Atual</div>
+            <div class="sol-detail-text">Turma ${escapeHTML(s.turma_atual_numero)}</div>
+          </div>` : ''}
+
+          ${s.turma_nova_numero ? `<div class="sol-detail-section">
+            <div class="sol-detail-label">Turma Nova</div>
+            <div class="sol-detail-text">Turma ${escapeHTML(s.turma_nova_numero)}</div>
+          </div>` : ''}
+
+          <div class="sol-detail-section">
+            <div class="sol-detail-label">Motivo</div>
+            <div class="sol-detail-text">${escapeHTML(s.motivo || 'Nenhum')}</div>
+          </div>
+
+          ${s.aprovado_em ? `<div class="sol-detail-section">
+            <div class="sol-detail-label">${s.status === 'aprovada' ? 'Aprovada' : 'Decidida'} em</div>
+            <div class="sol-detail-text">${fmtDateTime(s.aprovado_em)}</div>
+          </div>` : ''}
+
+          ${s.motivo_reprovacao ? `<div class="sol-detail-section">
+            <div class="sol-detail-label">Motivo da reprovação</div>
+            <div class="sol-detail-text">${escapeHTML(s.motivo_reprovacao)}</div>
+          </div>` : ''}
         </div>
-        <div class="modal-foot"><button class="btn btn-primary" data-close>Fechar</button></div>
+        <div class="modal-foot">${rodape}</div>
       </div>
     </div>`;
+
   const close = () => alvo.innerHTML = '';
   alvo.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', close));
+
+  // Botão "Cancelar solicitação" dentro do modal (só para pendentes)
+  document.getElementById('btn-cancelar-solic-modal')?.addEventListener('click', async () => {
+    const ok = await cancelarSolicitacao(id);
+    if (ok) close();
+  });
 }
 
 /* ============================================================
@@ -1132,8 +1395,32 @@ async function registrarTentativa(re, ano, acao, detalhes = {}){
 
 function renderLog(){
   const tbody = document.getElementById('tbody-log'); if (!tbody) return;
-  const filtrados = dbLog.filter(logEntryMatchesUserCia);
-  if (!filtrados.length){ tbody.innerHTML = '<tr><td colspan="5" class="empty">Sem registros.</td></tr>'; return; }
+
+  // 1) Filtro por Cia/Seção do usuário logado
+  let filtrados = dbLog.filter(logEntryMatchesUserCia);
+
+  // 2) Filtro pelo texto de busca (state.search)
+  const q = (state.search || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  if (q) {
+    filtrados = filtrados.filter(l => {
+      const campos = [
+        l.re,
+        l.policial_nome,
+        l.feito_por_email,
+        l.acao,
+        ACAO_LABEL[l.acao]?.txt
+      ];
+      return campos
+        .map(v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase())
+        .join(' ')
+        .includes(q);
+    });
+  }
+
+  if (!filtrados.length){
+    tbody.innerHTML = `<tr><td colspan="5" class="empty">${q ? 'Nenhum registro encontrado para a busca.' : 'Sem registros.'}</td></tr>`;
+    return;
+  }
 
   tbody.innerHTML = filtrados.map((l, idx) => {
     const meta = ACAO_LABEL[l.acao] || { txt: l.acao, cls: 'pill-blue' };
@@ -1153,15 +1440,41 @@ function renderLog(){
 
 function mostrarDetalhesLog(l){
   const meta = ACAO_LABEL[l.acao] || { txt: l.acao || '—', cls: 'pill-blue' };
+  const det = l.detalhes || {};
+  const detRows = Object.keys(det)
+    .filter(k => !DETALHE_OCULTAR.has(k))
+    .map(k => `
+      <div class="sol-detail-section">
+        <div class="sol-detail-label">${escapeHTML(rotuloDetalhe(k))}</div>
+        <div class="sol-detail-text">${escapeHTML(formatarValorDetalhe(k, det[k]))}</div>
+      </div>`)
+    .join('');
+
   const alvo = document.getElementById('modal-root') || document.body;
   alvo.innerHTML = `
     <div class="modal-overlay">
       <div class="modal sm sol-detail-modal">
         <div class="modal-head"><h2>Registro de Auditoria</h2><button class="modal-close" data-close>✕</button></div>
         <div class="modal-body">
-          <div class="sol-detail-hero"><div class="sol-detail-tags"><span class="pill ${meta.cls}">${meta.txt}</span></div>
-          <div class="sol-detail-police"><div class="sol-detail-police-info"><div class="sol-detail-police-name">${escapeHTML(l.policial_nome || '—')}</div></div></div></div>
-          <div class="sol-detail-section"><div class="sol-detail-label">Data / Hora</div><div class="sol-detail-text">${fmtDateTime(l.created_at)}</div></div>
+          <div class="sol-detail-hero">
+            <div class="sol-detail-tags"><span class="pill ${meta.cls}">${meta.txt}</span></div>
+            <div class="sol-detail-police"><div class="sol-detail-police-info">
+              <div class="sol-detail-police-name">${escapeHTML(l.policial_nome || '—')}</div>
+              ${l.re ? `<div style="font-size:12px;color:var(--g500)">RE ${escapeHTML(String(l.re))}</div>` : ''}
+            </div></div>
+          </div>
+
+          <div class="sol-detail-section">
+            <div class="sol-detail-label">Data / Hora</div>
+            <div class="sol-detail-text">${fmtDateTime(l.created_at)}</div>
+          </div>
+
+          ${l.feito_por_email ? `<div class="sol-detail-section">
+            <div class="sol-detail-label">Feito por</div>
+            <div class="sol-detail-text">${escapeHTML(l.feito_por_email)}</div>
+          </div>` : ''}
+
+          ${detRows}
         </div>
         <div class="modal-foot"><button class="btn btn-primary" data-close>Fechar</button></div>
       </div>
@@ -1218,10 +1531,18 @@ function bindUIEvents() {
   document.getElementById('btn-matricular')?.addEventListener('click', matricular);
   document.getElementById('btn-refresh')?.addEventListener('click', atualizarTudo);
   document.getElementById('btn-logout')?.addEventListener('click', () => { if (sb) sb.auth.signOut(); });
-  
+
   document.getElementById('btn-toggle-historico-solic')?.addEventListener('click', () => {
     state.mostrarHistoricoSolic = !state.mostrarHistoricoSolic;
     renderMinhasSolicitacoes();
+  });
+
+  // Exportar Excel (categoria atualmente selecionada)
+  document.getElementById('btn-export')?.addEventListener('click', exportarTurmasExcel);
+
+  // Gestão de usuários (visível apenas para admin)
+  document.getElementById('btn-gestao-usuarios')?.addEventListener('click', () => {
+    toast('Gestão de usuários: em desenvolvimento.', 'info');
   });
 
   isAppInitialized = true;
@@ -1231,7 +1552,7 @@ function showLogin() {
   document.getElementById('login-screen').style.display = 'flex';
   document.querySelector('header').style.display = 'none';
   document.querySelector('main').style.display = 'none';
-  
+
   currentUser = null; currentUserCia = null; currentOfficer = null;
   document.getElementById('user-email').textContent = '—';
   document.getElementById('re-input').value = '';
@@ -1247,7 +1568,7 @@ function showApp(user) {
 
   currentUser = user;
   currentUserCia = getUserCiaRestriction(user.email);
-  
+
   document.getElementById('user-email').textContent = user.email;
   atualizarCiaBadge();
 
@@ -1256,13 +1577,21 @@ function showApp(user) {
   if (btnGestao) btnGestao.style.display = isAdmin ? 'inline-flex' : 'none';
 
   bindUIEvents();
-  
-  popularAno();
-  checarConexao();
-  loadTurmas();
-  loadMatriculas();
-  loadLog();
-  loadMinhasSolicitacoes();
+
+popularAno();
+checarConexao();
+
+// Carrega em ordem: primeiro turmas + matrículas (que preenchem dbTurmas e dbPoliciais),
+// depois log e solicitações (que já podem usar esses dados).
+(async () => {
+  try {
+    await loadTurmas();
+    await loadMatriculas();
+    await Promise.all([loadLog(), loadMinhasSolicitacoes()]);
+  } catch(e){
+    console.error('[showApp] erro no carregamento inicial:', e);
+  }
+})();
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -1274,7 +1603,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const btn = document.getElementById('login-btn');
     const errorEl = document.getElementById('login-error');
     errorEl.textContent = '';
-    
+
     const rawEmail = document.getElementById('login-email').value.trim();
     const password = document.getElementById('login-password').value;
     const email = rawEmail.includes('@') ? rawEmail : `${rawEmail}@policiamilitar.sp.gov.br`;
