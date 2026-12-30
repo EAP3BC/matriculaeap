@@ -5,212 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Matrícula EAP — 3º B.C.</title>
   <link rel="stylesheet" href="style.css">
-  <style>
-    /* ============================================================
-       CENTRALIZAÇÃO DOS CABEÇALHOS
-       ============================================================ */
-    .turma-table thead th,
-    .table-center-head thead th {
-      text-align: center !important;
-      vertical-align: middle !important;
-    }
-
-    /* ============================================================
-       CORPO DAS TABELAS
-       ============================================================ */
-    .turma-table tbody td,
-    .table-center-head tbody td {
-      text-align: center !important;
-      vertical-align: middle !important;
-      white-space: nowrap !important;
-      overflow: visible !important;
-      text-overflow: clip !important;
-      max-width: none !important;
-    }
-
-    /* ============================================================
-       COLUNA "STATUS"
-       ============================================================ */
-    .cell-status .status-badges,
-    .status-badges {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 4px;
-    }
-    .status-badges .pill {
-      white-space: nowrap;
-    }
-
-    /* ============================================================
-       COLUNA "AÇÕES"
-       ============================================================ */
-    .turma-table .cell-actions .actions-wrap {
-      display: inline-flex;
-      flex-direction: column;
-      align-items: stretch;
-      justify-content: center;
-      gap: 6px;
-      flex-wrap: nowrap;
-    }
-    .turma-table .cell-actions .btn-action {
-      width: 100%;
-      justify-content: center;
-    }
-
-    /* ============================================================
-       FALLBACK: rolagem horizontal
-       ============================================================ */
-    .turma-visual-body {
-      overflow-x: auto;
-    }
-
-    /* ============================================================
-       TIPO DE MATRÍCULA (EAP Normal / Regularização)
-       ============================================================ */
-    .tipo-matricula-wrap {
-      width: 100%;
-      margin-top: 14px;
-      padding: 14px;
-      border: 1px solid #e5e7eb;
-      border-radius: 10px;
-      background: #fafafa;
-    }
-    .tipo-matricula-wrap > .field:first-child {
-      margin-top: 0;
-    }
-    .tipo-matricula-wrap .field {
-      width: 100%;
-    }
-    .tipo-matricula-wrap .field + .field {
-      margin-top: 14px;
-    }
-
-    .radio-group {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-top: 8px;
-    }
-    .radio-item {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 9px 14px;
-      border: 1.5px solid #d1d5db;
-      border-radius: 8px;
-      background: #fff;
-      cursor: pointer;
-      font-size: 13px;
-      font-weight: 500;
-      color: #1f2937;
-      transition: border-color .15s, background .15s, box-shadow .15s;
-      user-select: none;
-      white-space: nowrap;
-    }
-    .radio-item:hover {
-      border-color: #c9a227;
-    }
-    .radio-item input[type="radio"],
-    .radio-item input[type="checkbox"] {
-      margin: 0;
-      accent-color: #7a1f2b;
-      cursor: pointer;
-    }
-    .radio-item:has(input[type="radio"]:checked),
-    .radio-item:has(input[type="checkbox"]:checked) {
-      border-color: #7a1f2b;
-      background: rgba(122, 31, 43, .07);
-      box-shadow: 0 0 0 2px rgba(122, 31, 43, .1);
-    }
-    .radio-item:has(input:disabled) {
-      opacity: .45;
-      cursor: not-allowed;
-      background: #f3f4f6;
-      border-color: #e5e7eb;
-    }
-    .radio-item:has(input:disabled):hover {
-      border-color: #e5e7eb;
-    }
-
-    .bloco-regularizacao {
-      display: none;
-    }
-    .bloco-regularizacao.ativo {
-      display: block;
-    }
-    .bloco-regularizacao .radio-item[data-cardiaco="true"]:has(input:checked) {
-      border-color: #dc2626;
-      background: #fef2f2;
-      box-shadow: 0 0 0 2px rgba(220, 38, 38, .12);
-    }
-
-    .tipo-hint {
-      display: block;
-      margin-top: 6px;
-      font-size: 11.5px;
-      color: #6b7280;
-      line-height: 1.4;
-    }
-
-    /* ============================================================
-       NOVO SISTEMA DE NAVEGAÇÃO POR ABAS (MENU SUPERIOR)
-       ============================================================ */
-    .app-nav {
-      display: flex;
-      gap: 8px;
-      background: #fff;
-      padding: 8px;
-      border-radius: 12px;
-      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
-      margin-bottom: 24px;
-      overflow-x: auto;
-      scrollbar-width: none; /* Firefox */
-    }
-    .app-nav::-webkit-scrollbar { display: none; } /* Chrome/Safari */
-
-    .nav-btn {
-      flex: 1;
-      min-width: max-content;
-      padding: 12px 20px;
-      border: none;
-      background: transparent;
-      border-radius: 8px;
-      font-size: 14px;
-      font-weight: 600;
-      color: #4b5563;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-    }
-    .nav-btn:hover {
-      background: #f3f4f6;
-      color: #1f2937;
-    }
-    .nav-btn.active {
-      background: #7a1f2b;
-      color: #ffffff;
-      box-shadow: 0 2px 4px rgba(122, 31, 43, 0.2);
-    }
-
-    /* Controle das Abas */
-    .tab-pane {
-      display: none;
-      animation: fadeIn 0.3s ease-in-out;
-    }
-    .tab-pane.active {
-      display: block;
-    }
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(5px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-  </style>
+  <link rel="stylesheet" href="matricula.css">
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 </head>
 <body>
 
@@ -287,7 +84,7 @@
   </section>
 
   <div id="conteudo-principal">
-    
+
     <!-- MENU DE NAVEGAÇÃO POR ABAS -->
     <nav class="app-nav">
       <button class="nav-btn active" data-tab="inicio">
@@ -426,7 +223,6 @@
             <h2>Log de Auditoria — Ano <span id="ano-label-log">2027</span></h2>
             <p class="sub" style="margin-bottom:0">Histórico de cada ação: quem fez, o que fez, quando e em quem.</p>
           </div>
-          <button class="btn btn-outline" id="btn-export-log">Exportar Log em Excel</button>
         </div>
         <div style="overflow-x:auto">
           <table class="table-center-head">
