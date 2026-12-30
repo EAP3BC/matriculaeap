@@ -1204,6 +1204,12 @@ async function criarSolicitacao({ re, tipo, turmaAtualId, turmaAtualNumero, turm
    - Só permitido para solicitações PENDENTES
    - Registra no log de auditoria (ação: solicitacao_cancelada)
    ============================================================ */
+/* ============================================================
+   CANCELAMENTO DE SOLICITAÇÃO (pelo próprio usuário)
+   - Só permitido para solicitações PENDENTES
+   - Registra no log de auditoria de forma OBRIGATÓRIA e VISÍVEL:
+     qualquer falha do RPC é exposta no console e no toast.
+   ============================================================ */
 async function cancelarSolicitacao(id){
   const s = dbSolicitacoes.find(x => String(x.id) === String(id));
   if (!s){ toast('Solicitação não encontrada.', 'error'); return false; }
@@ -1214,41 +1220,90 @@ async function cancelarSolicitacao(id){
   const tipoTxt = s.tipo === 'transferencia' ? 'transferência' : 'exclusão';
   if (!confirm(`Cancelar esta solicitação de ${tipoTxt}? Esta ação não pode ser desfeita.`)) return false;
 
+  /* 1) Marca a solicitação como cancelada ----------------------------- */
   try {
-    // 1) Marca a solicitação como cancelada (só se ainda estiver pendente — evita corrida)
-    const { error } = await sb.from('eap_solicitacoes')
+    const { error: updErr } = await sb.from('eap_solicitacoes')
       .update({ status: 'cancelada' })
       .eq('id', s.id)
       .eq('status', 'pendente');
-    if (error) throw error;
+    if (updErr) throw updErr;
+  } catch (err){
+    console.error('[cancelar] falha ao atualizar solicitação:', err);
+    toast('Falha ao cancelar: ' + (err.message || 'erro desconhecido'), 'error');
+    return false;
+  }
 
-    // 2) Registra no log de auditoria (obrigatório por requisito)
-    try {
-      await sb.rpc('eap_registrar_tentativa', {
+  /* 2) Registra no log de auditoria — OBRIGATÓRIO ---------------------
+     NÃO silenciamos mais erros. Se o RPC falhar, o erro completo vai
+     para o console e o usuário é avisado no toast. Isso serve como
+     diagnóstico caso o RPC não aceite a ação "solicitacao_cancelada".
+  -------------------------------------------------------------------- */
+  const detalhes = {
+    solicitacao_id: s.id,
+    tipo: s.tipo,
+    turma_atual: s.turma_atual_numero,
+    turma_nova: s.turma_nova_numero,
+    motivo: s.motivo
+  };
+
+  let logOk = false;
+  let logErrMsg = '';
+  try {
+    const { data: rpcData, error: rpcErr } = await sb.rpc('eap_registrar_tentativa', {
+      p_re: String(s.re),
+      p_ano: currentYear,
+      p_acao: 'solicitacao_cancelada',
+      p_detalhes: detalhes
+    });
+    if (rpcErr){
+      logErrMsg = rpcErr.message || JSON.stringify(rpcErr);
+      console.error('[cancelar] RPC eap_registrar_tentativa FALHOU:', rpcErr);
+      console.error('[cancelar] payload enviado:', {
         p_re: String(s.re),
         p_ano: currentYear,
         p_acao: 'solicitacao_cancelada',
-        p_detalhes: {
-          solicitacao_id: s.id,
-          tipo: s.tipo,
-          turma_atual: s.turma_atual_numero,
-          turma_nova: s.turma_nova_numero,
-          motivo: s.motivo
-        }
+        p_detalhes: detalhes
       });
-    } catch(logErr){
-      console.warn('Aviso: falha ao registrar log de auditoria do cancelamento', logErr);
+    } else {
+      logOk = true;
+      console.log('[cancelar] log registrado com sucesso. Retorno do RPC:', rpcData);
     }
-
-    toast('Solicitação cancelada.', 'success');
-    await loadMinhasSolicitacoes();
-    await loadLog();
-    return true;
-  } catch (err) {
-    console.error('Erro ao cancelar solicitação:', err);
-    toast('Falha ao cancelar: ' + (err.message || 'Erro desconhecido'), 'error');
-    return false;
+  } catch (logEx){
+    logErrMsg = logEx?.message || String(logEx);
+    console.error('[cancelar] exceção ao chamar RPC do log:', logEx);
   }
+
+  /* 3) Recarrega lista e log ----------------------------------------- */
+  await loadMinhasSolicitacoes();
+  await loadLog();
+
+  /* 4) Verifica se o log entrou de fato (para diagnóstico) ----------- */
+  // Procura no dbLog (bruto, sem filtro de Cia) o registro que acabamos de criar
+  const logNoBanco = dbLog.some(l =>
+    l.acao === 'solicitacao_cancelada' &&
+    l.detalhes &&
+    String(l.detalhes.solicitacao_id) === String(s.id)
+  );
+
+  console.log('[cancelar] diagnóstico → RPC ok?', logOk, '| log visível no dbLog?', logNoBanco);
+
+  /* 5) Feedback claro ao usuário ------------------------------------- */
+  if (logOk && logNoBanco){
+    toast('Solicitação cancelada e registrada no log.', 'success');
+  } else if (logOk && !logNoBanco){
+    toast(
+      'Solicitação cancelada. O log foi criado no banco, mas não aparece na sua visão. ' +
+      'Provavelmente filtro de Cia/Seção. Contate o admin se precisar.',
+      'info'
+    );
+  } else {
+    toast(
+      'Solicitação cancelada, MAS falha ao registrar no log. Erro: ' + (logErrMsg || 'desconhecido') +
+      '. Verifique o console (F12).',
+      'error'
+    );
+  }
+  return true;
 }
 
 function renderMinhasSolicitacoes(){
